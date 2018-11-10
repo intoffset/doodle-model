@@ -8,6 +8,7 @@ from pprint import pprint
 from builtins import range
 
 import numpy as np
+import pandas as pd
 from absl import app, flags
 import torch
 from tensorboardX import SummaryWriter
@@ -17,6 +18,7 @@ import matplotlib.pyplot as plt
 
 import metrics
 import util
+from debugger import ValDebugger
 from model import create_model, DEVICE
 import config
 from constant import *
@@ -44,6 +46,8 @@ FLAGS = flags.FLAGS
 LOG_INTERVAL = 1000
 BATCH_VALID = 100
 
+VAL_DEBUGGER = ValDebugger()
+
 
 def main(argv=None):
     os.makedirs(FLAGS.model, exist_ok=True)
@@ -59,7 +63,7 @@ def main(argv=None):
         shape=(FLAGS.img_height, FLAGS.img_width, NUM_CHANNELS), mode='train',
         draw_first=FLAGS.draw_first, thickness=FLAGS.thickness, white_background=FLAGS.white_background,
         draw_contour=FLAGS.draw_contour, draw_contour_version=FLAGS.draw_contour_version, scale=FLAGS.scale,
-        offset=FLAGS.offset)
+        offset=FLAGS.offset, debug=True)
 
     if FLAGS.debug:
         show_images(train_container)
@@ -187,6 +191,8 @@ def validate(model, valid_loader, criterion, score_fn, writer, global_step):
     merged_score = 0
     num_sample = 0
     pbar = tqdm(valid_loader, ascii=True, total=BATCH_VALID)
+
+    df = []
     for batch_idx, sample in enumerate(pbar):
         if batch_idx == BATCH_VALID:
             break
@@ -204,11 +210,18 @@ def validate(model, valid_loader, criterion, score_fn, writer, global_step):
         merged_score += score.item()
         average_score = merged_score / num_sample
 
+        _df = VAL_DEBUGGER.sample_to_df(sample)
+        df.append(_df)
+
         pbar.set_description("step:{}, valid loss:{:6f}, valid score:{:6f}".format(
             global_step, average_loss, average_score))
+
     pbar.close()
     writer.add_scalar('val_loss', average_loss, global_step)
     writer.add_scalar('val_score', average_score, global_step)
+
+    df = pd.concat(df)
+    VAL_DEBUGGER.save_distribution(df, "../output/dist", global_step)
 
 
 if __name__ == '__main__':

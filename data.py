@@ -161,7 +161,7 @@ class QuickDrawDataset(Dataset):
 
     def __init__(self, path_csv, shape=(256, 256, 3),
                  mode='train', thickness=6, draw_first=True,
-                 white_background=False, draw_contour=False, draw_contour_version=0, scale=None, offset=None):
+                 white_background=False, draw_contour=False, draw_contour_version=0, scale=None, offset=None, debug=False):
         self.dataframe = pd.read_csv(path_csv)
         self.shape = shape
         self.mode = mode
@@ -169,6 +169,7 @@ class QuickDrawDataset(Dataset):
         self.draw_first = draw_first
         self.draw_contour = draw_contour
         self.draw_contour_version = draw_contour_version
+        self.debug = debug
 
         _transforms = []
         if scale is not None:
@@ -202,6 +203,13 @@ class QuickDrawDataset(Dataset):
 
         if self.transform:
             sample = self.transform(sample)
+
+        if self.debug:
+            sample['key_id'] = row['key_id']
+            sample['recognized'] = str(row['recognized'])
+            sample['countrycode'] = row['countrycode']
+            sample['word'] = row['word']
+            sample['num_strokes'] = len(strokes)
 
         return sample
 
