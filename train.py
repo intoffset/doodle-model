@@ -57,7 +57,9 @@ def main(argv=None):
         idx_kfold=FLAGS.idx_kfold, kfold=FLAGS.kfold, shuffle_train=True, shuffle_valid=True, verbose=False,
         # Parameters for DatasetClass
         shape=(FLAGS.img_height, FLAGS.img_width, NUM_CHANNELS), mode='train',
-        draw_first=FLAGS.draw_first, thickness=FLAGS.thickness, white_background=FLAGS.white_background, draw_contour=FLAGS.draw_contour, draw_contour_version=FLAGS.draw_contour_version)
+        draw_first=FLAGS.draw_first, thickness=FLAGS.thickness, white_background=FLAGS.white_background,
+        draw_contour=FLAGS.draw_contour, draw_contour_version=FLAGS.draw_contour_version, scale=FLAGS.scale,
+        offset=FLAGS.offset)
 
     if FLAGS.debug:
         show_images(train_container)
@@ -131,7 +133,8 @@ def train(model, optimizer, criterion, score_fn, train_container, valid_containe
             model, optimizer, criterion, train_loader, writer, global_step, sub_step=sub_step)
 
         if FLAGS.valid:
-            validate(model, valid_loader, criterion, score_fn, writer, global_step)
+            with torch.no_grad():
+                validate(model, valid_loader, criterion, score_fn, writer, global_step)
 
         if is_limit:
             break

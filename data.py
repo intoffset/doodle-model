@@ -1,3 +1,6 @@
+from __future__ import generator_stop
+
+import PIL
 import os
 import glob
 
@@ -5,6 +8,7 @@ import torch
 import pandas as pd
 import numpy as np
 import cv2
+from PIL import Image
 from torch.utils.data import Dataset, DataLoader
 from torchvision import transforms
 from tqdm import tqdm
@@ -129,10 +133,35 @@ class _InverseNegPos(object):
         return sample
 
 
+class _Resize(object):
+    def __init__(self, scale):
+        self.scale = scale
+
+    def __call__(self, sample):
+        image = sample['image']
+        image_pil = Image.fromarray(np.uint8(image))
+        image_pil = transforms.functional.affine(
+            image_pil, angle=0, translate=(0,0), scale=self.scale, shear=0, resample=PIL.Image.BILINEAR, fillcolor=0)
+        sample['image'] = np.asarray(image_pil)
+        return sample
+
+
+class _BrightnessOffset(object):
+    def __init__(self, offset):
+        self.offset = offset
+
+    def __call__(self, sample):
+        image = sample['image']
+        image = image * (1.0 - self.offset) + self.offset
+        sample['image'] = image
+        return sample
+
+
 class QuickDrawDataset(Dataset):
 
     def __init__(self, path_csv, shape=(256, 256, 3),
-                 mode='train', thickness=6, draw_first=True, white_background=False, draw_contour=False, draw_contour_version=0):
+                 mode='train', thickness=6, draw_first=True,
+                 white_background=False, draw_contour=False, draw_contour_version=0, scale=None, offset=None):
         self.dataframe = pd.read_csv(path_csv)
         self.shape = shape
         self.mode = mode
@@ -141,9 +170,15 @@ class QuickDrawDataset(Dataset):
         self.draw_contour = draw_contour
         self.draw_contour_version = draw_contour_version
 
-        _transforms = [_ToTensor(), _Normalize()]
+        _transforms = []
+        if scale is not None:
+            _transforms.append(_Resize(scale))
+        _transforms.append(_ToTensor())
+        _transforms.append(_Normalize())
         if white_background:
             _transforms.append(_InverseNegPos())
+        if offset is not None:
+            _transforms.append(_BrightnessOffset(offset))
 
         self.transform = transforms.Compose(_transforms)
 
@@ -225,23 +260,35 @@ def _draw_image_resize(strokes, shape=(256, 256, 3), thickness=6, time_color=Tru
     else:
         return img
 
-def _resize_draw_image_with_contour(strokes, shape=(256, 256, 3), thickness=1, version=2):
+def _resize_draw_image_with_contour(strokes, shape=(256, 256, 3), thickness=1, version=0):
     """ストロークに応じて色を変える実装"""
     if version == 1:
         return _resize_draw_image_with_contour_ver1(strokes, shape, thickness)
     elif version == 2:
         return _resize_draw_image_with_contour_ver2(strokes, shape, thickness)
+    elif version == 3:
+        return _resize_draw_image_with_contour_ver3(strokes, shape, thickness)
+    elif version == 4:
+        return _resize_draw_image_with_contour_ver4(strokes, shape, thickness)
+    elif version == 5:
+        return _resize_draw_image_with_contour_ver5(strokes, shape, thickness)
     else:
-        return _resize_draw_image_with_contour_ver2(strokes, shape, thickness)
+        return _resize_draw_image_with_contour_ver6(strokes, shape, thickness)
 
-def _draw_image_resize_with_contour(strokes, shape=(256, 256, 3), thickness=6, version=2):
+def _draw_image_resize_with_contour(strokes, shape=(256, 256, 3), thickness=6, version=0):
     """ストロークに応じて色を変える実装"""
     if version == 1:
         return _draw_image_resize_with_contour_ver1(strokes, shape, thickness)
     elif version == 2:
         return _draw_image_resize_with_contour_ver2(strokes, shape, thickness)
-    else:
+    elif version == 3:
         return _draw_image_resize_with_contour_ver3(strokes, shape, thickness)
+    elif version == 4:
+        return _draw_image_resize_with_contour_ver4(strokes, shape, thickness)
+    elif version == 5:
+        return _draw_image_resize_with_contour_ver5(strokes, shape, thickness)
+    else:
+        return _draw_image_resize_with_contour_ver6(strokes, shape, thickness)
 
 def _resize_draw_image_with_contour_ver1(strokes, shape=(256, 256, 3), thickness=1):
     """縮小してから描画"""
@@ -255,10 +302,6 @@ def _resize_draw_image_with_contour_ver1(strokes, shape=(256, 256, 3), thickness
     for t, stroke in enumerate(strokes):
         stroke[0] = (stroke[0] + w_offset) * shape[0] / ORIG_WIDTH
         stroke[1] = (stroke[1] + h_offset) * shape[1] / ORIG_HEIGHT
-        stroke = np.transpose(np.asarray(stroke))
-        if stroke.shape[1] == 3:
-            stroke = stroke[:, :2]
-        stroke = np.int32([stroke])
         for i in range(len(stroke[0]) - 1):
             color = ex.float_to_color_1024(shape[2], total_cnt / total_len)
             _ = cv2.line(image, (stroke[0][i], stroke[1][i]),
@@ -296,10 +339,6 @@ def _resize_draw_image_with_contour_ver2(strokes, shape=(256, 256, 3), thickness
     for t, stroke in enumerate(strokes):
         stroke[0] = (stroke[0] + w_offset) * shape[0] / ORIG_WIDTH
         stroke[1] = (stroke[1] + h_offset) * shape[1] / ORIG_HEIGHT
-        stroke = np.transpose(np.asarray(stroke))
-        if stroke.shape[1] == 3:
-            stroke = stroke[:, :2]
-        stroke = np.int32([stroke])
         for i in range(len(stroke[0]) - 1):
             color = (255, 255, 255) if shape[2] == 3 else 255
             _ = cv2.line(image, (stroke[0][i], stroke[1][i]),
@@ -345,12 +384,8 @@ def _resize_draw_image_with_contour_ver3(strokes, shape=(256, 256, 3), thickness
     for t, stroke in enumerate(strokes):
         stroke[0] = (stroke[0] + w_offset) * shape[0] / ORIG_WIDTH
         stroke[1] = (stroke[1] + h_offset) * shape[1] / ORIG_HEIGHT
-        stroke = np.transpose(np.asarray(stroke))
-        if stroke.shape[1] == 3:
-            stroke = stroke[:, :2]
-        stroke = np.int32([stroke])
         for i in range(len(stroke[0]) - 1):
-            color = ex.float_to_color_1024(shape[2], total_cnt / total_len)
+            color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
             _ = cv2.line(image, (stroke[0][i], stroke[1][i]),
                          (stroke[0][i + 1], stroke[1][i + 1]), color, thickness)
             total_cnt = total_cnt + 1
@@ -363,6 +398,158 @@ def _draw_image_resize_with_contour_ver3(strokes, shape=(256, 256, 3), thickness
     total_len = sum(len(s[0]) - 1 for t, s in enumerate(strokes))
     total_cnt = 0
     for t, stroke in enumerate(strokes):
+        for i in range(len(stroke[0]) - 1):
+            color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
+            _ = cv2.line(img, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, thickness)
+            total_cnt = total_cnt + 1
+    if shape[0] != ORIG_HEIGHT or shape[1] != ORIG_WIDTH:
+        return cv2.resize(img, shape[:2])
+    else:
+        return img
+
+def _resize_draw_image_with_contour_ver4(strokes, shape=(256, 256, 3), thickness=1):
+    """縮小してから描画"""
+    image = np.zeros(shape=shape, dtype=np.uint8)
+    w_max = np.max([np.max(s[0]) for s in strokes])
+    h_max = np.max([np.max(s[1]) for s in strokes])
+    w_offset = (ORIG_WIDTH - w_max) / 2
+    h_offset = (ORIG_HEIGHT - h_max) / 2
+    total_len = sum(len(s[0]) - 1 for t, s in enumerate(strokes))
+    total_cnt = 0
+    for t, stroke in enumerate(strokes):
+        stroke[0] = (stroke[0] + w_offset) * shape[0] / ORIG_WIDTH
+        stroke[1] = (stroke[1] + h_offset) * shape[1] / ORIG_HEIGHT
+        for i in range(len(stroke[0]) - 1):
+            color = (255, 255, 255) if shape[2] == 3 else 255
+            _ = cv2.line(image, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, thickness + 2)
+        for i in range(len(stroke[0]) - 1):
+            color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
+            _ = cv2.line(image, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, thickness)
+            total_cnt = total_cnt + 1
+    return image
+
+
+def _draw_image_resize_with_contour_ver4(strokes, shape=(256, 256, 3), thickness=6):
+    """描画してから縮小"""
+    img = np.zeros(shape=(ORIG_HEIGHT, ORIG_WIDTH, shape[2]), dtype=np.uint8)
+    total_len = sum(len(s[0]) - 1 for t, s in enumerate(strokes))
+    total_cnt = 0
+    for t, stroke in enumerate(strokes):
+        for i in range(len(stroke[0]) - 1):
+            color = (255, 255, 255) if shape[2] == 3 else 255
+            _ = cv2.line(img, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, thickness + 2)
+        for i in range(len(stroke[0]) - 1):
+            color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
+            _ = cv2.line(img, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, thickness)
+            total_cnt = total_cnt + 1
+    if shape[0] != ORIG_HEIGHT or shape[1] != ORIG_WIDTH:
+        return cv2.resize(img, shape[:2])
+    else:
+        return img
+
+def _resize_draw_image_with_contour_ver5(strokes, shape=(256, 256, 3), thickness=1):
+    """縮小してから描画"""
+    image = np.zeros(shape=shape, dtype=np.uint8)
+    w_max = np.max([np.max(s[0]) for s in strokes])
+    h_max = np.max([np.max(s[1]) for s in strokes])
+    w_offset = (ORIG_WIDTH - w_max) / 2
+    h_offset = (ORIG_HEIGHT - h_max) / 2
+    total_len = sum(len(s[0]) - 1 for t, s in enumerate(strokes))
+    total_cnt = 0
+    for t, stroke in enumerate(strokes):
+        stroke[0] = (stroke[0] + w_offset) * shape[0] / ORIG_WIDTH
+        stroke[1] = (stroke[1] + h_offset) * shape[1] / ORIG_HEIGHT
+        count = len(stroke[0]) - 1
+        alpha = 1.0
+        for i in range(len(stroke[0]) - 1):
+            thickness_rate = 1.0 - alpha * np.maximum(0.0, np.minimum(i / count, 1.0))
+            color = (255, 255, 255) if shape[2] == 3 else 255
+            _ = cv2.line(image, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, int(3 + thickness_rate * (thickness)))
+        for i in range(len(stroke[0]) - 1):
+            thickness_rate = 1.0 - alpha * (i / count)
+            color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
+            _ = cv2.line(image, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, int(1 + thickness_rate * (thickness)))
+            total_cnt = total_cnt + 1
+    return image
+
+def _draw_image_resize_with_contour_ver5(strokes, shape=(256, 256, 3), thickness=6):
+    """描画してから縮小"""
+    img = np.zeros(shape=(ORIG_HEIGHT, ORIG_WIDTH, shape[2]), dtype=np.uint8)
+    total_len = sum(len(s[0]) - 1 for t, s in enumerate(strokes))
+    total_cnt = 0
+    for t, stroke in enumerate(strokes):
+        count = len(stroke[0]) - 1
+        alpha = 1.0
+        for i in range(len(stroke[0]) - 1):
+            thickness_rate = 1.0 - alpha * np.maximum(0.0, np.minimum(i / count, 1.0))
+            color = (255, 255, 255) if shape[2] == 3 else 255
+            _ = cv2.line(img, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, int(3 + thickness_rate * (thickness)))
+        for i in range(len(stroke[0]) - 1):
+            thickness_rate = 1.0 - alpha * (i / count)
+            color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
+            _ = cv2.line(img, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, int(1 + thickness_rate * (thickness)))
+            total_cnt = total_cnt + 1
+    if shape[0] != ORIG_HEIGHT or shape[1] != ORIG_WIDTH:
+        return cv2.resize(img, shape[:2])
+    else:
+        return img
+
+def _resize_draw_image_with_contour_ver6(strokes, shape=(256, 256, 3), thickness=1):
+    """縮小してから描画"""
+    image = np.zeros(shape=shape, dtype=np.uint8)
+    w_max = np.max([np.max(s[0]) for s in strokes])
+    h_max = np.max([np.max(s[1]) for s in strokes])
+    w_offset = (ORIG_WIDTH - w_max) / 2
+    h_offset = (ORIG_HEIGHT - h_max) / 2
+    total_len = sum(len(s[0]) - 1 for t, s in enumerate(strokes))
+    total_cnt = 0
+    for t, stroke in enumerate(strokes):
+        stroke[0] = (stroke[0] + w_offset) * shape[0] / ORIG_WIDTH
+        stroke[1] = (stroke[1] + h_offset) * shape[1] / ORIG_HEIGHT
+        # 強調
+        color = (255, 255, 255) if shape[2] == 3 else 255
+        _ = cv2.circle(image, (stroke[0][0], stroke[1][0]), thickness + 2, color, -1)
+        # ver4
+        for i in range(len(stroke[0]) - 1):
+            color = (255, 255, 255) if shape[2] == 3 else 255
+            _ = cv2.line(image, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, thickness + 2)
+        # 強調
+        color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
+        _ = cv2.circle(image, (stroke[0][0], stroke[1][0]), thickness, color, -1)
+        for i in range(len(stroke[0]) - 1):
+            color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
+            _ = cv2.line(image, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, thickness)
+            total_cnt = total_cnt + 1
+    return image
+
+def _draw_image_resize_with_contour_ver6(strokes, shape=(256, 256, 3), thickness=6):
+    """描画してから縮小"""
+    img = np.zeros(shape=(ORIG_HEIGHT, ORIG_WIDTH, shape[2]), dtype=np.uint8)
+    total_len = sum(len(s[0]) - 1 for t, s in enumerate(strokes))
+    total_cnt = 0
+    for t, stroke in enumerate(strokes):
+        # 強調
+        color = (255, 255, 255) if shape[2] == 3 else 255
+        _ = cv2.circle(img, (stroke[0][0], stroke[1][0]), thickness + 2, color, -1)
+        # ver4
+        for i in range(len(stroke[0]) - 1):
+            color = (255, 255, 255) if shape[2] == 3 else 255
+            _ = cv2.line(img, (stroke[0][i], stroke[1][i]),
+                         (stroke[0][i + 1], stroke[1][i + 1]), color, thickness + 2)
+        # 強調
+        color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
+        _ = cv2.circle(img, (stroke[0][0], stroke[1][0]), thickness, color, -1)
         for i in range(len(stroke[0]) - 1):
             color = ex.float_to_color_halftone(shape[2], total_cnt / total_len)
             _ = cv2.line(img, (stroke[0][i], stroke[1][i]),
