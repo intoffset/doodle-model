@@ -7,7 +7,7 @@ flags.DEFINE_integer("worker", 4, "num workers of dataloader")
 flags.DEFINE_bool("debug", False, "debug mode")
 flags.DEFINE_enum("archi", "resnet34",
                   enum_values=["resnet18", "resnet34", "resnet50",
-                               "se_resnet50", "se_resnext50", "mobilenetv2", "original"],
+                               "se_resnet50", "se_resnext50", "se_resnext34", "mobilenetv2", "original"],
                   help="model architecture")
 flags.DEFINE_integer("img_height", 128, help="input image height")
 flags.DEFINE_integer("img_width", 128, help="input image width")

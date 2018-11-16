@@ -371,11 +371,11 @@ def initialize_pretrained_model(model, num_classes, settings):
         'num_classes should be {}, but is {}'.format(
             settings['num_classes'], num_classes)
     model.load_state_dict(model_zoo.load_url(settings['url']))
-    model.input_space = settings['input_space']
-    model.input_size = settings['input_size']
-    model.input_range = settings['input_range']
-    model.mean = settings['mean']
-    model.std = settings['std']
+#    model.input_space = settings['input_space']
+#    model.input_size = settings['input_size']
+#    model.input_range = settings['input_range']
+#    model.mean = settings['mean']
+#    model.std = settings['std']
 
 
 def senet154(num_classes=1000, pretrained=False):
@@ -428,6 +428,17 @@ def se_resnext50_32x4d(num_classes=1000, pretrained=False):
     if pretrained:
         settings = pretrained_settings['se_resnext50_32x4d']['imagenet']
         initialize_pretrained_model(model, num_classes, settings)
+    return model
+
+
+def se_resnext34_32x4d(num_classes=1000, pretrained=False):
+    model = SENet(SEResNeXtBottleneck, [3, 4, 6, 3], groups=8, reduction=16,
+                  dropout_p=None, inplanes=64, input_3x3=False,
+                  downsample_kernel_size=1, downsample_padding=0,
+                  num_classes=num_classes)
+    #if pretrained:
+    #    settings = pretrained_settings['se_resnext50_32x4d']['imagenet']
+    #    initialize_pretrained_model(model, num_classes, settings)
     return model
 
 

@@ -13,6 +13,8 @@ from torch.utils.data import Dataset, DataLoader
 from torchvision import transforms
 from tqdm import tqdm
 
+from imgaug import augmenters as iaa
+
 import util
 from constant import *
 
@@ -157,11 +159,39 @@ class _BrightnessOffset(object):
         return sample
 
 
+class _Augmentation(object):
+    def __init__(self, fliplr=False, scale=0.0, translate=0, rotate=0.0, shear=0.0, piecewise_affine=0.0):
+        _augments = []
+        if fliplr:
+            _augments.append(iaa.Fliplr(0.5))
+        if scale > 0.0 or translate > 0 or rotate > 0.0 or shear > 0.0:
+            _augments.append(iaa.Affine(
+                scale={"x": (1-scale, 1+scale), "y": (1-scale, 1+scale)},
+                translate_px={"x": (-translate, +translate), "y": (-translate, +translate)},
+                rotate=(-rotate, rotate),
+                shear=(-shear, shear)
+            ))
+        if piecewise_affine != 0:
+            _augments.append(iaa.PiecewiseAffine(scale=(-piecewise_affine, piecewise_affine)))
+
+        if len(_augments) > 0:
+            self.augments = iaa.Sequential(_augments)
+        else:
+            self.augments = iaa.Noop()
+
+    def __call__(self, sample):
+        image = sample['image']
+        image = self.augments.augment_image(image).copy()
+        sample['image'] = image
+        return sample
+
+
 class QuickDrawDataset(Dataset):
 
     def __init__(self, path_csv, shape=(256, 256, 3),
                  mode='train', thickness=6, draw_first=True,
-                 white_background=False, draw_contour=False, draw_contour_version=0, scale=None, offset=None):
+                 white_background=False, draw_contour=False, draw_contour_version=0, scale=None, offset=None,
+                 augment=None):
         self.dataframe = pd.read_csv(path_csv)
         self.shape = shape
         self.mode = mode
@@ -171,10 +201,14 @@ class QuickDrawDataset(Dataset):
         self.draw_contour_version = draw_contour_version
 
         _transforms = []
+
         if scale is not None:
             _transforms.append(_Resize(scale))
+        _transforms.append(_Augmentation(**augment))
+
         _transforms.append(_ToTensor())
         _transforms.append(_Normalize())
+
         if white_background:
             _transforms.append(_InverseNegPos())
         if offset is not None:

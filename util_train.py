@@ -29,3 +29,9 @@ class OptimizerManager(object):
     @property
     def lr(self):
         return self.optimizer.param_groups[0]['lr']
+
+
+def augment_dict(dict_flag):
+    prefix = 'aug.'
+    return {k.split(prefix, 1)[1]: v for k, v in dict_flag.items() if k.startswith(prefix)}
+
