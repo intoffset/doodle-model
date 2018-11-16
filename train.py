@@ -14,6 +14,7 @@ from tensorboardX import SummaryWriter
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 import matplotlib.pyplot as plt
+import math
 
 import metrics
 import util
@@ -21,7 +22,7 @@ from model import create_model, DEVICE
 import config
 from constant import *
 from data import DatasetManager
-from util_train import OptimizerManager
+from util_train import OptimizerManager, augment_dict
 
 flags.DEFINE_integer("step", None, help="num of train steps")
 flags.DEFINE_integer("epoch", None, help="num of train epoch")
@@ -31,13 +32,25 @@ flags.DEFINE_string("restart", None, help="path to restart checkpoint")
 flags.DEFINE_enum("optimizer", "adam", enum_values=["adam", "sgd"], help="optimizer")
 flags.DEFINE_float("lr", 0.0001, help="learning rate")
 flags.DEFINE_float("lr_decay", 1.0, help="decay factor for learning rate")
+flags.DEFINE_bool('cosine_ann', False, "activate cosine annealing")
 flags.DEFINE_list("milestones", None, help="decay milestones of learning rate")
 flags.DEFINE_float("momentum", 0.5, help="SGD momentum")
+
+# Loss
+flags.DEFINE_bool('sigmoid', False, "use sigmoid cross entropy with logits")
 
 # Checkpoint and log configuration
 flags.DEFINE_integer("save_interval", 10000, "inteval of step to save checkpoint")
 flags.DEFINE_bool('pretrained', False, "whether to use pretrained model")
 flags.DEFINE_bool('valid', True, "whether to validate after save checkpoint")
+
+# Augment
+flags.DEFINE_bool('aug.fliplr', False, "whether to apply flip left-right")
+flags.DEFINE_float('aug.scale', 0.0, "scale of affine augmentation")
+flags.DEFINE_integer('aug.translate', 0, "translate px of affine augmentation")
+flags.DEFINE_float('aug.rotate', 0.0, "rotate degree of affine augmentation")
+flags.DEFINE_float('aug.shear', 0.0, "shear degree of affine augmentation")
+flags.DEFINE_float('aug.piecewise_affine', 0.0, "scale of piecewise affine")
 
 FLAGS = flags.FLAGS
 
@@ -52,6 +65,8 @@ def main(argv=None):
     with open(os.path.join(FLAGS.model, 'config.json'), 'w') as f:
         json.dump(FLAGS.flag_values_dict(), f, indent=4, sort_keys=True)
 
+    augment = augment_dict(FLAGS.flag_values_dict())
+
     dataset_manager = DatasetManager(FLAGS.input)
     train_container, valid_container = dataset_manager.gen_train_and_valid(
         idx_kfold=FLAGS.idx_kfold, kfold=FLAGS.kfold, shuffle_train=True, shuffle_valid=True, verbose=False,
@@ -59,7 +74,7 @@ def main(argv=None):
         shape=(FLAGS.img_height, FLAGS.img_width, NUM_CHANNELS), mode='train',
         draw_first=FLAGS.draw_first, thickness=FLAGS.thickness, white_background=FLAGS.white_background,
         draw_contour=FLAGS.draw_contour, draw_contour_version=FLAGS.draw_contour_version, scale=FLAGS.scale,
-        offset=FLAGS.offset)
+        offset=FLAGS.offset, augment=augment)
 
     if FLAGS.debug:
         show_images(train_container)
@@ -75,7 +90,11 @@ def main(argv=None):
     optimizer = OptimizerManager(
         optimizer=FLAGS.optimizer, lr=FLAGS.lr, lr_decay=FLAGS.lr_decay, milestones=FLAGS.milestones,
         model=model, momentum=FLAGS.momentum)
-    criterion = metrics.softmax_cross_entropy_with_logits()
+    if FLAGS.sigmoid:
+        criterion = metrics.sigmoid_cross_entropy_with_logits()
+    else:
+        criterion = metrics.softmax_cross_entropy_with_logits()
+
     score_fn = metrics.map3()
 
     writer = SummaryWriter(log_dir=FLAGS.log)
@@ -161,6 +180,13 @@ def train_subset(model, optimizer, criterion, train_loader, writer, global_step,
             optimizer.step()
             global_step += 1
 
+            # activate cosine annealing
+            if FLAGS.cosine_ann:
+                vr = (global_step - 1) % FLAGS.save_interval
+                lr = 0.5 * FLAGS.lr * (math.cos(math.pi * vr / FLAGS.save_interval) + 1)
+                for param_group in optimizer.optimizer.param_groups:
+                    param_group["lr"] = lr
+
             # Write log for tensorboard
             if global_step % LOG_INTERVAL == 0:
                 writer.add_scalar('loss', loss, global_step)
@@ -170,6 +196,8 @@ def train_subset(model, optimizer, criterion, train_loader, writer, global_step,
             pbar.set_description("step:{}, train loss:{:6f}, lr:{:.2e}".format(global_step, loss, optimizer.lr))
 
     except RuntimeError as e:
+        if 'CUDA error:' in str(e):
+            print("Train Terminated ({})".format(str(e)))
         print("Total epoch reached to limit at {} step".format(global_step))
         torch.save(model.state_dict(), os.path.join(FLAGS.model, MODEL_FILEFORMAT.format(global_step)))
         return global_step, True

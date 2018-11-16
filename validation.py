@@ -12,9 +12,12 @@ import config
 from data import QuickDrawDataset, DatasetManager
 from model import create_model, DEVICE
 from util import load_pth
-
+from category import categories
+from sklearn.metrics import confusion_matrix
+import pandas as pd
+import os
 FLAGS = flags.FLAGS
-
+flags.DEFINE_bool('detail', True, "whether to make confusion matrix and some report")
 
 def main(argv=None):
 
@@ -33,13 +36,17 @@ def main(argv=None):
     total_correct = 0
     num_sample = 0
     arr_score_base = np.asarray([1.0, 1.0 / 2.0, 1.0 / 3.0])
+
+    y_true = []
+    y_pred = []
     try:
+        num_sample = 0
         for i, dataset in enumerate(valid_dataset_container):
             print("Validating {}/{}".format(i+1, len(valid_dataset_container.csv_files)))
-            num_sample += len(dataset)
             train_loader = DataLoader(dataset, batch_size=FLAGS.batch_size, shuffle=False, num_workers=4)
             with torch.no_grad():
-                for batch_idx, sample in enumerate(tqdm(train_loader, ascii=True)):
+                pbar = tqdm(train_loader, ascii=True)
+                for batch_idx, sample in enumerate(pbar):
                     images, labels = sample['image'].to(DEVICE), sample['y'].to(DEVICE)
                     logits = model.forward(images)
                     val_logits_top_k, idx_logits_top_k = torch.topk(logits, 3)
@@ -48,7 +55,16 @@ def main(argv=None):
                     cur_pred = torch.sum(correct, dim=1).cpu().data.numpy()
                     cur_score = np.sum(np.multiply(cur_pred, arr_score_base))
                     total_correct += cur_score
-                print("Validation score in 1~{} is {}".format(i+1, total_correct / num_sample))
+
+                    num_sample += len(labels)
+                    pbar.set_description("Validation score in 1~{} is {}".format(i+1, total_correct / num_sample))
+
+                    if FLAGS.detail:
+                        cur_y_true = labels.cpu().data.numpy().tolist()
+                        cur_y_pred = idx_logits_top_k[0].cpu().data.numpy().tolist()
+                        y_true += cur_y_true
+                        y_pred += cur_y_pred
+
     except StopIteration:
         pass
 
@@ -56,6 +72,29 @@ def main(argv=None):
 
     print("Validation score is {}".format(val_score))
 
+    if FLAGS.detail:
+        matrix = confusion_matrix(y_true=y_true, y_pred=y_pred, labels=[k for k in range(340)])
+        columns = ["PRED_{}".format(categories[k]) for k in range(340)]
+        indices = ["TRUE_{}".format(categories[k]) for k in range(340)]
+        df = pd.DataFrame(matrix, columns=columns, index=indices)
+        if os.path.isfile(FLAGS.model):
+            path_model_dir = os.path.dirname(FLAGS.model)
+        elif os.path.isdir(FLAGS.model):
+            path_model_dir = FLAGS.model
+
+        df.to_csv(os.path.join(path_model_dir, "confusion_matrix.csv"))
+
+        true_arr = np.asarray([matrix[t][t] for t in range(340)])
+        argsort = np.argsort(true_arr)
+        print("===================== SUMMARIZE =====================")
+        for i in range(10):
+            cur_target_idx = argsort[i]
+            print("WORST{} = {}".format(i + 1, categories[cur_target_idx]))
+            cur_miss_pred = np.argsort(matrix[cur_target_idx])
+            cur_total = np.sum(matrix[cur_target_idx])
+            for j in range(5):
+                print("   {} ( {} % )".format(categories[cur_miss_pred[-(j + 1)]],
+                                              round(100 * matrix[cur_target_idx][cur_miss_pred[-(j + 1)]] / cur_total, 2)))
 
 if __name__ == '__main__':
     app.run(main)
