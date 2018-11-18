@@ -20,11 +20,14 @@ from constant import *
 
 import extension as ex
 
+
 class DatasetContainer(object):
-    def __init__(self, csv_files, shuffle=True, verbose=True, **kwargs):
+    def __init__(self, csv_files, shuffle=True, verbose=True, apply_augment=True, **kwargs):
         self.csv_files = csv_files
         self.shuffle = shuffle
         self.verbose = verbose
+        if not apply_augment:
+            kwargs.update({'augment': None})
         self.kwargs = kwargs
 
     def __iter__(self):
@@ -96,7 +99,8 @@ class DatasetManager(object):
     def __init__(self, dir_input):
         self.dir_input = dir_input
 
-    def gen_train_and_valid(self, idx_kfold, kfold, shuffle_train=True, shuffle_valid=False, verbose=False, **kwargs):
+    def gen_train_and_valid(self, idx_kfold, kfold, shuffle_train=True, shuffle_valid=False,
+                            augment_train=True, augment_valid=False, verbose=False, **kwargs):
 
         def _get_subset_idx(filename):
             return int(os.path.splitext(os.path.basename(filename))[0].replace('train_k', ''))
@@ -106,8 +110,10 @@ class DatasetManager(object):
 
         csv_train, csv_valid = util.split_kfold(np.array(csv_files), idx_kfold, kfold)
 
-        train_dataset_container = DatasetContainer(csv_train, shuffle=shuffle_train, verbose=verbose, **kwargs)
-        valid_dataset_container = DatasetContainer(csv_valid, shuffle=shuffle_valid, verbose=verbose, **kwargs)
+        train_dataset_container = DatasetContainer(
+            csv_train, shuffle=shuffle_train, verbose=verbose, apply_augment=augment_train, **kwargs)
+        valid_dataset_container = DatasetContainer(
+            csv_valid, shuffle=shuffle_valid, verbose=verbose, apply_augment=augment_valid,  **kwargs)
 
         return train_dataset_container, valid_dataset_container
 
@@ -192,6 +198,7 @@ class QuickDrawDataset(Dataset):
                  mode='train', thickness=6, draw_first=True,
                  white_background=False, draw_contour=False, draw_contour_version=0, scale=None, offset=None,
                  debug=False, augment=None):
+        self.path_csv = path_csv
         self.dataframe = pd.read_csv(path_csv)
         self.shape = shape
         self.mode = mode
@@ -205,7 +212,9 @@ class QuickDrawDataset(Dataset):
 
         if scale is not None:
             _transforms.append(_Resize(scale))
-        _transforms.append(_Augmentation(**augment))
+
+        if augment is not None:
+            _transforms.append(_Augmentation(**augment))
 
         _transforms.append(_ToTensor())
         _transforms.append(_Normalize())
