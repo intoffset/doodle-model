@@ -9,7 +9,7 @@ from tqdm import tqdm
 
 from constant import *
 import config
-from data import DatasetManager
+from data import DatasetManager, DatasetContainer
 from model import create_model, DEVICE
 from util import load_pth
 from category import categories
@@ -26,16 +26,25 @@ def main(argv=None):
     model = create_model(pretrained=False, architecture=FLAGS.archi, is_train=False)
     model = load_pth(model, FLAGS.model)
 
-    dataset_manager = DatasetManager(FLAGS.input)
-    _, valid_dataset_container = dataset_manager.gen_train_and_valid(
-        idx_kfold=FLAGS.idx_kfold, kfold=FLAGS.kfold,
-        # 以下Datasetクラスに渡す引数
-        shape=(FLAGS.img_height, FLAGS.img_width, NUM_CHANNELS), mode='test',
-        draw_first=FLAGS.draw_first, thickness=FLAGS.thickness, white_background=FLAGS.white_background,
-        draw_contour=FLAGS.draw_contour, draw_contour_version=FLAGS.draw_contour_version,
-        scale=FLAGS.scale, offset=FLAGS.offset)
+    if os.path.isdir(FLAGS.input):
+        dataset_manager = DatasetManager(FLAGS.input)
+        _, valid_dataset_container = dataset_manager.gen_train_and_valid(
+            idx_kfold=FLAGS.idx_kfold, kfold=FLAGS.kfold,
+            # 以下Datasetクラスに渡す引数
+            shape=(FLAGS.img_height, FLAGS.img_width, NUM_CHANNELS), mode='test',
+            draw_first=FLAGS.draw_first, thickness=FLAGS.thickness, white_background=FLAGS.white_background,
+            draw_contour=FLAGS.draw_contour, draw_contour_version=FLAGS.draw_contour_version,
+            scale=FLAGS.scale, offset=FLAGS.offset)
+    elif os.path.isfile(FLAGS.input):
+        valid_dataset_container = DatasetContainer(
+            csv_files=[FLAGS.input], shuffle=False, apply_augment=False,
+            # 以下Datasetクラスに渡す引数
+            shape=(FLAGS.img_height, FLAGS.img_width, NUM_CHANNELS), mode='test',
+            draw_first=FLAGS.draw_first, thickness=FLAGS.thickness, white_background=FLAGS.white_background,
+            draw_contour=FLAGS.draw_contour, draw_contour_version=FLAGS.draw_contour_version,
+            scale=FLAGS.scale, offset=FLAGS.offset)
 
-    softmax = torch.nn.Softmax()
+    softmax = torch.nn.Softmax(dim=1)
 
     os.makedirs(FLAGS.inference, exist_ok=True)
 

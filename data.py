@@ -238,11 +238,11 @@ class QuickDrawDataset(Dataset):
         row = self.dataframe.iloc[idx]
         strokes = util.parse_drawing(row['drawing'])
         image = draw_image(strokes, shape=self.shape, thickness=self.thickness, draw_first=self.draw_first, draw_contour=self.draw_contour, draw_contour_version=self.draw_contour_version)
-        sample = {'image': image}
+        sample = {'image': image, 'key_id': row['key_id']}
         if self.mode == 'train':
             sample['y'] = CATEGORY_ID_DICT[row['word']]
         elif self.mode == 'test':
-            sample['key_id'] = row['key_id']
+            pass
 
         if self.transform:
             sample = self.transform(sample)

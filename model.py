@@ -47,6 +47,13 @@ def create_model(pretrained=True, architecture="resnet34", is_train=True):
         else:
             model = great_networks.se_resnext50_32x4d(num_classes=NUM_CATEGORY, pretrained=None)
         model.avg_pool = torch.nn.AdaptiveAvgPool2d(1)
+    elif architecture == "se_resnet152":
+        if pretrained:
+            model = great_networks.se_resnet152(pretrained=pretrained)
+            model.last_linear = torch.nn.Linear(512 * 4, NUM_CATEGORY)
+        else:
+            model = great_networks.se_resnet152(num_classes=NUM_CATEGORY, pretrained=None)
+        model.avg_pool = torch.nn.AdaptiveAvgPool2d(1)
     elif architecture == "se_resnext34":
         model = great_networks.se_resnext34_32x4d(num_classes=NUM_CATEGORY, pretrained=None)
         model.avg_pool = torch.nn.AdaptiveAvgPool2d(1)
