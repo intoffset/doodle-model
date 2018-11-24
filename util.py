@@ -109,3 +109,36 @@ def read_multi_pickles(prefix):
     return df
 
 
+def count_stroke_section(drawing):
+    """
+
+    :param drawing:
+    :return:
+
+    >>> drawing = [np.array([[ 0, 5, 10], [0, 0, 0]], dtype=np.uint8), np.array([[0, 4], [0, 4]], dtype=np.uint8)]
+    >>> count_stroke_section(drawing)
+    3
+    """
+    return sum([len(s[0, :])-1 for s in drawing])
+
+
+def calc_stroke_length(drawing):
+    """
+
+    :param drawing:
+    :return:
+
+    >>> drawing = [np.array([[ 0, 5, 10], [0, 0, 0]], dtype=np.uint8), np.array([[0, 0], [0, 4]], dtype=np.uint8)]
+    >>> calc_stroke_length(drawing)
+    14.0
+    """
+    length = 0.
+    for s in drawing:
+        s = s.astype(int)
+        xdiff = np.diff(s[0])
+        ydiff = np.diff(s[1])
+        length += sum([np.sqrt(x**2 + y**2) for x, y in zip(xdiff, ydiff)])
+
+    return length
+
+
