@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
+import glob
 
 import numpy as np
 import torch
@@ -11,7 +12,7 @@ from constant import *
 import config
 from data import QuickDrawDataset, DatasetManager
 from model import create_model, DEVICE
-from util import load_pth
+from util import load_pth, read_multi_pickles
 from category import categories
 from sklearn.metrics import confusion_matrix
 import pandas as pd
@@ -43,9 +44,9 @@ def main(argv=None):
     try:
         num_sample = 0
         for i, dataset in enumerate(valid_dataset_container):
-            path_pickle = os.path.join(
-                FLAGS.inference, os.path.splitext(os.path.basename(dataset.path_csv))[0] + ".pickle")
-            df = pd.read_pickle(path_pickle)
+            prefix = os.path.join(
+                FLAGS.inference, os.path.splitext(os.path.basename(dataset.path_csv))[0])
+            df = read_multi_pickles(prefix)
             df = df.set_index(0)
 
             print("Validating {}/{}".format(i+1, len(valid_dataset_container.csv_files)))

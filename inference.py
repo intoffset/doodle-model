@@ -20,6 +20,8 @@ FLAGS = flags.FLAGS
 
 flags.DEFINE_string('inference', '../output/inference', 'path to inference directory')
 
+MAX_NUM_ROW = 100000
+
 
 def main(argv=None):
 
@@ -51,10 +53,13 @@ def main(argv=None):
     try:
         num_sample = 0
         for i, dataset in enumerate(valid_dataset_container):
-            inference_result_list = []
             print("Inference {}/{} {}".format(i+1, len(valid_dataset_container.csv_files), dataset.path_csv))
             loader = DataLoader(dataset, batch_size=FLAGS.batch_size, shuffle=False, num_workers=4)
             with torch.no_grad():
+                inference_result_list = []
+                cnt = 0
+                path_csv = dataset.path_csv
+                prefix = os.path.join(FLAGS.inference, os.path.splitext(os.path.basename(path_csv))[0])
                 pbar = tqdm(loader, ascii=True)
                 for batch_idx, sample in enumerate(pbar):
                     images, key_id = sample['image'].to(DEVICE), sample['key_id']
@@ -64,13 +69,22 @@ def main(argv=None):
                         key_id = cur_key_id.item()
                         inference_result_list.append([key_id] + cur_softmax_logits.cpu().data.numpy().tolist())
 
-            path_csv = dataset.path_csv
-            path_out = os.path.join(FLAGS.inference, os.path.splitext(os.path.basename(path_csv))[0] + '.pickle')
-            infres_df = pd.DataFrame(inference_result_list)
-            infres_df.to_pickle(path_out)
+                        if len(inference_result_list) >= MAX_NUM_ROW:
+                            save_pickle(inference_result_list, prefix, cnt)
+                            del inference_result_list
+                            inference_result_list = []
+                            cnt += 1
+
+                save_pickle(inference_result_list, prefix, cnt)
+                del inference_result_list
 
     except StopIteration:
         pass
+
+def save_pickle(inference_result_list, prefix, cnt):
+    path_out = "{}_{}.pickle".format(prefix, cnt)
+    infres_df = pd.DataFrame(inference_result_list)
+    infres_df.to_pickle(path_out)
 
 if __name__ == '__main__':
     app.run(main)

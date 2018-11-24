@@ -6,6 +6,7 @@ from constant import *
 from ast import literal_eval
 
 import numpy as np
+import pandas as pd
 
 
 
@@ -97,5 +98,14 @@ def load_pth(model, path):
     print("Load from {}".format(path_pth))
     model.load_state_dict(torch.load(path_pth))
     return model
+
+
+def read_multi_pickles(prefix):
+    path_pickle = sorted(glob.glob(prefix + "_*.pickle"))
+    list_df = []
+    for p in path_pickle:
+        list_df.append(pd.read_pickle(p))
+    df = pd.concat(list_df, ignore_index=True)
+    return df
 
 

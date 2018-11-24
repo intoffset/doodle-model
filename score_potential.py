@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 import os
+import re
+
 from absl import app, flags
 import pandas as pd
 import glob
@@ -8,6 +10,7 @@ import numpy as np
 
 from tqdm import tqdm
 
+import util
 from constant import *
 
 FLAGS = flags.FLAGS
@@ -24,17 +27,18 @@ def main(argv=None):
     def _get_subset_idx(filename):
         return int(os.path.splitext(os.path.basename(filename))[0].replace('train_k', ''))
 
-    files_pickle = sorted(glob.glob(os.path.join(FLAGS.inference, '*.pickle')), key=_get_subset_idx)
+    path_pickles = sorted(glob.glob(os.path.join(FLAGS.inference, '*.pickle')), key=_get_subset_idx)
+    prefixes = list(set([re.sub("_[0-9]+.pickle", "", p) for p in path_pickles]))
 
     cols = ['rank{}'.format(r) for r in range(1, FLAGS.top_n+1)] + [OUT_OF_THE_RANK]
     df_gt_rank = pd.DataFrame(0, index=_list_category(), columns=cols)
 
-    for i, file_pickle in enumerate(files_pickle):
-        print("Analyzing {}/{}".format(i+1, len(files_pickle), file_pickle))
+    for i, prefix in enumerate(prefixes):
+        print("Analyzing {}/{} {}".format(i+1, len(prefixes), prefix))
 
-        file_gt = os.path.join(FLAGS.input, os.path.splitext(os.path.basename(file_pickle))[0] + '.csv')
+        file_gt = os.path.join(FLAGS.input, os.path.basename(prefix) + '.csv')
 
-        df_inf = load_inf(file_pickle)
+        df_inf = load_inf(prefix)
         df_gt = load_gt(file_gt)
 
         df_inf_rank = df_inf.rank(axis='columns', method='min', ascending=False)
@@ -58,8 +62,8 @@ def load_gt(file_csv):
     return df
 
 
-def load_inf(file_pickle):
-    df = pd.read_pickle(file_pickle)
+def load_inf(prefix_pickle):
+    df = util.read_multi_pickles(prefix_pickle)
     cols = ['key_id'] + _list_category()
     dict_rename = {k: v for k, v in zip(df.columns.values, cols)}
     df = df.rename(columns=dict_rename)
@@ -82,6 +86,7 @@ def score_potential(df, top_n):
     df_score_potential['sum of score potential'] = df_score_potential.apply(lambda x: np.sum(x), axis=1)
 
     return df_score_potential
+
 
 if __name__ == '__main__':
     app.run(main)

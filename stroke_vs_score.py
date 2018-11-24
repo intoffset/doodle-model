@@ -71,8 +71,8 @@ def main(argv=None):
     for dataset in valid_dataset_container:
         df_src = dataset.dataframe
         path_csv = dataset.path_csv
-        path_pickle = os.path.join(FLAGS.inference, os.path.splitext(os.path.basename(path_csv))[0] + '.pickle')
-        df_inf = pd.read_pickle(path_pickle)
+        prefix = os.path.join(FLAGS.inference, os.path.splitext(os.path.basename(path_csv))[0])
+        df_inf = util.read_multi_pickles(prefix)
         df_inf.columns = ['key_id'] + [ID_CATEGORY_DICT[idx] for idx in range(NUM_CATEGORY)]
         df_inf.set_index('key_id', inplace=True)
         for i, (k, row) in enumerate(tqdm(df_src.iterrows(), total=len(df_src.index), ascii=True)):
@@ -123,7 +123,6 @@ def save_histgram(dir_out, dictionary):
         plt.legend()
 
         plt.savefig(path_out)
-        plt.show()
         plt.close()
 
 
