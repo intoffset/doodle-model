@@ -10,6 +10,7 @@ import numpy as np
 import cv2
 from PIL import Image
 from torch.utils.data import Dataset, DataLoader
+from torch.utils.data.dataloader import default_collate
 from torchvision import transforms
 from tqdm import tqdm
 
@@ -22,12 +23,14 @@ import extension as ex
 
 
 class DatasetContainer(object):
-    def __init__(self, csv_files, shuffle=True, verbose=True, apply_augment=True, **kwargs):
+    def __init__(self, csv_files, shuffle=True, verbose=True, apply_augment=True, apply_filter=False, **kwargs):
         self.csv_files = csv_files
         self.shuffle = shuffle
         self.verbose = verbose
         if not apply_augment:
             kwargs.update({'augment': None})
+        if not apply_filter:
+            kwargs.update({'filter_fn': None})
         self.kwargs = kwargs
 
     def __iter__(self):
@@ -50,11 +53,16 @@ class DatasetContainer(object):
         return _num_sample
 
     def batch_loader(self, batch_size, shuffle=True, num_workers=4, epoch=None):
+        def _collate_fn(batch):
+            batch = list(filter(lambda x: x is not None, batch))
+            return default_collate(batch)
+
         _epoch = 0
         while True:
             _epoch += 1
             for dataset in self:
-                loader = DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers)
+                loader = DataLoader(dataset, batch_size=batch_size, shuffle=shuffle,
+                                    num_workers=num_workers, collate_fn=_collate_fn)
                 for sample in loader:
                     yield sample
                 del dataset
@@ -100,7 +108,8 @@ class DatasetManager(object):
         self.dir_input = dir_input
 
     def gen_train_and_valid(self, idx_kfold, kfold, shuffle_train=True, shuffle_valid=False,
-                            augment_train=True, augment_valid=False, verbose=False, **kwargs):
+                            augment_train=True, augment_valid=False, filter_train=False, filter_valid=False,
+                            verbose=False, **kwargs):
 
         def _get_subset_idx(filename):
             return int(os.path.splitext(os.path.basename(filename))[0].replace('train_k', ''))
@@ -111,9 +120,9 @@ class DatasetManager(object):
         csv_train, csv_valid = util.split_kfold(np.array(csv_files), idx_kfold, kfold)
 
         train_dataset_container = DatasetContainer(
-            csv_train, shuffle=shuffle_train, verbose=verbose, apply_augment=augment_train, **kwargs)
+            csv_train, shuffle=shuffle_train, verbose=verbose, apply_augment=augment_train, apply_filter=filter_train, **kwargs)
         valid_dataset_container = DatasetContainer(
-            csv_valid, shuffle=shuffle_valid, verbose=verbose, apply_augment=augment_valid,  **kwargs)
+            csv_valid, shuffle=shuffle_valid, verbose=verbose, apply_augment=augment_valid, apply_filter=filter_valid, **kwargs)
 
         return train_dataset_container, valid_dataset_container
 
@@ -197,7 +206,7 @@ class QuickDrawDataset(Dataset):
     def __init__(self, path_csv, shape=(256, 256, 3),
                  mode='train', thickness=6, draw_first=True,
                  white_background=False, draw_contour=False, draw_contour_version=0, scale=None, offset=None,
-                 debug=False, augment=None):
+                 debug=False, augment=None, filter_fn=None):
         self.path_csv = path_csv
         self.dataframe = pd.read_csv(path_csv)
         self.shape = shape
@@ -207,6 +216,7 @@ class QuickDrawDataset(Dataset):
         self.draw_contour = draw_contour
         self.draw_contour_version = draw_contour_version
         self.debug = debug
+        self.filter_fn = filter_fn
 
         _transforms = []
 
@@ -236,6 +246,13 @@ class QuickDrawDataset(Dataset):
         :return:
         """
         row = self.dataframe.iloc[idx]
+
+        if self.filter_fn is not None:
+            if self.filter_fn(row):
+                pass
+            else:
+                return None
+
         strokes = util.parse_drawing(row['drawing'])
         image = draw_image(strokes, shape=self.shape, thickness=self.thickness, draw_first=self.draw_first, draw_contour=self.draw_contour, draw_contour_version=self.draw_contour_version)
         sample = {'image': image, 'key_id': row['key_id']}

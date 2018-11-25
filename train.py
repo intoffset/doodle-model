@@ -52,6 +52,9 @@ flags.DEFINE_float('aug.rotate', 0.0, "rotate degree of affine augmentation")
 flags.DEFINE_float('aug.shear', 0.0, "shear degree of affine augmentation")
 flags.DEFINE_float('aug.piecewise_affine', 0.0, "scale of piecewise affine")
 
+# Data cleansing
+flags.DEFINE_integer('limit_section', None, "limit number of section of stroke in training")
+
 FLAGS = flags.FLAGS
 
 LOG_INTERVAL = 1000
@@ -67,14 +70,26 @@ def main(argv=None):
 
     augment = augment_dict(FLAGS.flag_values_dict())
 
+    if FLAGS.limit_section is not None:
+        def filter_fn(row):
+            strokes = util.parse_drawing(row['drawing'])
+            num_section = util.count_stroke_section(strokes)
+            if num_section < FLAGS.limit_section:
+                return True
+            else:
+                return False
+    else:
+        filter_fn = None
+
     dataset_manager = DatasetManager(FLAGS.input)
     train_container, valid_container = dataset_manager.gen_train_and_valid(
         idx_kfold=FLAGS.idx_kfold, kfold=FLAGS.kfold, shuffle_train=True, shuffle_valid=True, verbose=False,
+        filter_train=True, filter_valid=False,
         # Parameters for DatasetClass
         shape=(FLAGS.img_height, FLAGS.img_width, NUM_CHANNELS), mode='train',
         draw_first=FLAGS.draw_first, thickness=FLAGS.thickness, white_background=FLAGS.white_background,
         draw_contour=FLAGS.draw_contour, draw_contour_version=FLAGS.draw_contour_version, scale=FLAGS.scale,
-        offset=FLAGS.offset, augment=augment)
+        offset=FLAGS.offset, augment=augment, filter_fn=filter_fn)
 
     if FLAGS.debug:
         show_images(train_container)
