@@ -23,39 +23,6 @@ flags.DEFINE_integer('top_n', 3, 'top N ranking')
 BINS = 20
 
 
-def _count_stroke_section(drawing):
-    """
-
-    :param drawing:
-    :return:
-
-    >>> drawing = [np.array([[ 0, 5, 10], [0, 0, 0]], dtype=np.uint8), np.array([[0, 4], [0, 4]], dtype=np.uint8)]
-    >>> _count_stroke_section(drawing)
-    3
-    """
-    return sum([len(s[0, :])-1 for s in drawing])
-
-
-def _calc_stroke_length(drawing):
-    """
-
-    :param drawing:
-    :return:
-
-    >>> drawing = [np.array([[ 0, 5, 10], [0, 0, 0]], dtype=np.uint8), np.array([[0, 0], [0, 4]], dtype=np.uint8)]
-    >>> _calc_stroke_length(drawing)
-    14.0
-    """
-    length = 0.
-    for s in drawing:
-        s = s.astype(int)
-        xdiff = np.diff(s[0])
-        ydiff = np.diff(s[1])
-        length += sum([np.sqrt(x**2 + y**2) for x, y in zip(xdiff, ydiff)])
-
-    return length
-
-
 def main(argv=None):
     dataset_manager = DatasetManager(FLAGS.input)
     _, valid_dataset_container = dataset_manager.gen_train_and_valid(
@@ -83,8 +50,8 @@ def main(argv=None):
             inf = df_inf.loc[key_id]
             top_n_words = inf.nlargest(FLAGS.top_n).index.values
             num_stroke = len(drawing)
-            num_section = _count_stroke_section(drawing)
-            len_stroke = _calc_stroke_length(drawing)
+            num_section = util.count_stroke_section(drawing)
+            len_stroke = util.calc_stroke_length(drawing)
 
             if word in top_n_words:
                 dict_num_stroke[word]['top-n'].append(num_stroke)
